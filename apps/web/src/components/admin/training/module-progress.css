@@ -1,0 +1,35 @@
+.module-workspace .module-tabs{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0 24px}
+.module-workspace .module-columns{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,2fr);gap:24px;align-items:start}
+.module-workspace .module-stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.module-workspace .module-stack>h2,.module-workspace .module-stack>h3,.module-workspace .module-stack>p{margin:0}
+.module-workspace .module-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:16px}
+.module-workspace .module-actions button{min-height:44px;white-space:normal}
+.module-workspace .module-search{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap}
+.module-workspace .module-search>div{flex:1;min-width:160px}
+.module-workspace .module-search input{margin-bottom:0}
+.module-workspace .module-students{display:flex;flex-direction:column;gap:8px}
+.module-workspace .module-students button{text-align:left;white-space:normal;overflow-wrap:anywhere;min-height:44px}
+.module-workspace .module-students button[aria-pressed=true]{border-color:var(--forest);background:var(--success-surface)}
+.module-workspace .module-record{padding:16px;border:1px solid var(--line);border-radius:12px;min-width:0}
+.module-workspace .module-record h3{margin:0}.module-workspace .module-heading{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.module-workspace .module-badge{padding:4px 12px;border-radius:999px;background:var(--gold-soft);color:var(--forest);font-weight:600}
+.module-workspace .module-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.module-workspace .module-reload{align-self:flex-start}.module-workspace textarea{width:100%;resize:vertical;margin-top:8px}
+@media(max-width:900px){.module-workspace .module-columns{grid-template-columns:minmax(0,1fr)}}
+
+/* Textareas keep browser monospace defaults unless form typography is inherited. */
+.module-workspace textarea{font:inherit;font-size:14px;font-weight:400;line-height:1.5;padding:10px 14px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);outline-offset:4px;transition:border-color .15s ease,box-shadow .15s ease}
+.module-workspace textarea:focus{border-color:var(--gold);box-shadow:0 0 0 3px var(--gold-soft)}
+.module-workspace textarea:focus-visible{outline:3px solid var(--focus)}
+.module-workspace textarea:disabled{background:var(--paper);color:var(--muted);cursor:not-allowed}
+.module-workspace .module-checklist{border-top:1px solid var(--line);padding-top:24px}
+.module-workspace .module-criterion{display:flex;align-items:flex-start;gap:12px;margin:12px 0;line-height:1.5}
+.module-workspace .module-criterion input[type=checkbox]{width:20px;height:20px;flex:none;margin:2px 0;accent-color:var(--forest)}
+.module-workspace .module-checklist progress{width:100%;height:10px;accent-color:var(--forest)}
+.module-workspace .module-checklist fieldset{display:flex;flex-direction:column;gap:16px;min-width:0;padding:20px;margin:0}
+.module-workspace .module-checklist fieldset>p{margin:0}
+.module-workspace .module-checklist fieldset>label:not(.module-criterion){display:flex;flex-direction:column;gap:8px;margin:0}
+.module-workspace .module-checklist .module-criterion{margin:0;min-height:44px}
+.module-workspace .module-checklist fieldset>button{align-self:flex-start;min-height:44px;white-space:normal}
+@media(max-width:600px){.module-workspace .module-checklist fieldset{padding:16px}.module-workspace .module-actions>button{flex:1 1 100%}}
+.module-workspace .module-checklist details summary{cursor:pointer;min-height:44px;padding:12px 0}

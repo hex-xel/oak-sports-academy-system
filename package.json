@@ -1,0 +1,25 @@
+{
+  "name": "oak-sports-academy",
+  "version": "0.0.1",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "echo 'Use: npm run dev -w apps/api  OR  npm run dev -w apps/mobile'",
+    "test": "npm run test -w apps/api",
+    "typecheck": "npm run typecheck -w packages/shared && npm run typecheck -w apps/api && npm run typecheck:tests -w apps/api && npm run typecheck -w apps/mobile && npm run typecheck -w apps/web"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

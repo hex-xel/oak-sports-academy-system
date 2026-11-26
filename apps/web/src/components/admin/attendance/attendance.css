@@ -1,0 +1,65 @@
+.attendance-manager{--forest:#0b3d2e;--ink:#071a24;--muted:#566066;--line:#d9dedc;--paper:#f5f6f4;--danger:#a12828;--danger-surface:#fde7e7;--warning-surface:#fcf4df;color:var(--ink);min-width:0}
+.attendance-manager h1{font-size:28px;margin:0}.attendance-manager h2{font-size:20px;margin:0 0 12px;color:inherit}.attendance-manager h3{font-size:16px;margin:0 0 8px}.attendance-manager p{margin:8px 0}
+.attendance-manager .card{padding:24px;border:1px solid var(--line);border-radius:12px;margin-bottom:20px;min-width:0;overflow-wrap:anywhere}
+.attendance-header,.attendance-roster-heading{display:flex;justify-content:space-between;align-items:start;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.attendance-manager .attendance-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-block:16px}
+.attendance-manager .attendance-tabs{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-block:0 24px}
+.attendance-tabs button:disabled{background:var(--card);color:var(--muted);border-color:var(--line)}.attendance-manager .attendance-muted,.attendance-manager small{color:var(--muted)}
+.attendance-toolbar{display:flex;align-items:end;gap:16px;flex-wrap:wrap}.attendance-toolbar label{flex:1;min-width:170px;margin:0}.attendance-manager label select,.attendance-manager label input{display:block;width:100%;margin-top:6px}
+.attendance-manager label{color:var(--ink)}.attendance-manager button{min-height:44px;max-width:100%;white-space:normal}.attendance-manager button:disabled{cursor:not-allowed;opacity:.55}
+.attendance-manager .secondary{background:var(--card);color:var(--forest);border-color:var(--line)}.attendance-manager .secondary:hover:not(:disabled){background:var(--paper)}
+.attendance-columns{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(240px,1fr);gap:20px;align-items:start}
+.attendance-student{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,210px);gap:16px;padding:20px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.attendance-student label{margin:0}.attendance-student .attendance-reason{grid-column:1/-1}.attendance-reason textarea{display:block;width:100%;min-height:84px;border:1px solid var(--line);border-radius:8px;padding:12px;font:inherit;margin:6px 0;resize:vertical;color:var(--ink);background:var(--card)}
+.attendance-reason textarea[aria-invalid=true]{border-color:var(--danger)}.attendance-manager textarea:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.attendance-badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--paper);color:var(--ink)}
+.attendance-badge.present{background:var(--success-surface);color:var(--forest)}.attendance-badge.absent{background:var(--danger-surface);color:var(--danger)}
+.attendance-manager .attendance-summary{background:var(--forest);color:var(--card)}.attendance-summary dl{display:grid;grid-template-columns:1fr minmax(0,1fr);gap:12px;margin:16px 0 0}.attendance-summary dt{color:var(--success-surface)}.attendance-summary dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.attendance-warning,.attendance-credit{padding:16px;background:var(--warning-surface);border:1px solid var(--line);border-radius:10px;margin:12px 0}.attendance-manager .attendance-credit{font-size:13px}
+.attendance-empty{text-align:center;padding:28px;border:1px dashed var(--line);border-radius:12px}.attendance-manager .notice{margin:16px 0}.attendance-reference{overflow-wrap:anywhere;font-size:13px}
+.attendance-manager dialog{width:min(640px,calc(100% - 32px));max-height:90dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:28px;color:var(--ink);background:var(--card);box-shadow:var(--shadow-lg)}
+.attendance-manager dialog::backdrop{background:rgb(7 26 36 / 55%)}.attendance-review-row{padding:16px 0;border-top:1px solid var(--line)}.attendance-manager dialog .attendance-actions{justify-content:flex-end;margin-top:24px}
+.attendance-manager .attendance-link-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 20px;background:var(--forest);color:var(--card);border-radius:8px;font-weight:600;text-decoration:none}
+@media(max-width:1000px){.attendance-columns{grid-template-columns:1fr}}
+@media(max-width:600px){.attendance-student{grid-template-columns:1fr}.attendance-manager .card{padding:20px}.attendance-summary dl{grid-template-columns:1fr;gap:6px}.attendance-summary dd{margin-bottom:8px}.attendance-toolbar label{min-width:100%}.attendance-manager dialog{padding:20px}}
+.absence-review-list { list-style: none; padding: 0; display: grid; gap: 12px; }
+.absence-review-list button { width: 100%; text-align: left; display: grid; gap: 6px; white-space: normal; }
+.absence-review-list button[aria-pressed="true"] { outline: 2px solid var(--attendance-forest, #0b3d2e); outline-offset: 2px; }
+.absence-review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.absence-review-image { display: block; max-width: 100%; max-height: 60dvh; object-fit: contain; margin-block: 16px; }
+.absence-review-manager textarea { display: block; width: 100%; min-height: 120px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; font: inherit; color: var(--ink); background: var(--card); }
+.absence-review-manager label { display: block; margin-top: 16px; margin-bottom: 6px; }
+.absence-review-manager select { display: block; max-width: 100%; min-height: 44px; }
+.attendance-manager details { margin-block: 12px; }
+.absence-review-history { margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line); }
+
+.attendance-manager button.absence-status-filter[data-status="Pending"] {
+  --filter-surface: var(--warning-surface);
+  --filter-text: #92400e;
+}
+
+.attendance-manager button.absence-status-filter[data-status="Approved"] {
+  --filter-surface: var(--success-surface);
+  --filter-text: #166534;
+}
+
+.attendance-manager button.absence-status-filter[data-status="Rejected"] {
+  --filter-surface: var(--danger-surface);
+  --filter-text: #991b1b;
+}
+
+.attendance-manager button.absence-status-filter {
+  background: var(--filter-surface);
+  border: 1px solid var(--filter-text);
+  color: var(--filter-text);
+}
+
+.attendance-manager button.absence-status-filter[aria-pressed="true"] {
+  background: var(--filter-text);
+  color: white;
+}
+
+.attendance-manager button.absence-status-filter:hover:not(:disabled) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

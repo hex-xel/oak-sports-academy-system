@@ -1,0 +1,60 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    /* Next.js requires bundler module resolution (uses its own resolver). */
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    /* Next.js App Router uses JSX; server components require "preserve" for RSC transforms. */
+    "jsx": "preserve",
+    /* Target browsers and modern Node.js (Edge Runtime is ES2022-compatible). */
+    "target": "ES2022",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    /* Allow default imports from CommonJS modules (React etc.). */
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    /* Incremental build cache for fast typechecks. */
+    "incremental": true,
+    "tsBuildInfoFile": ".next/cache/tsconfig.tsbuildinfo",
+    /* Strict baseline from tsconfig.base.json is inherited; keep all strictness flags. */
+    /* Path alias: @shared/* maps to packages/shared/src/*  */
+    "baseUrl": ".",
+    "paths": {
+      "@shared/*": [
+        "../../packages/shared/src/*"
+      ],
+      "@/*": [
+        "./src/*"
+      ]
+    },
+    /*
+     * Skip type-checking of declaration files inside node_modules/next/dist/.
+     * Next.js ships internal .d.ts files that reference react/compiler-runtime and
+     * experimental react-dom APIs not present in the installed @types packages.
+     * This is the standard Next.js tsconfig setting (create-next-app always sets it).
+     */
+    "skipLibCheck": true,
+    /* Plugins used by the Next.js language service. */
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "allowJs": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}

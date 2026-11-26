@@ -1,0 +1,39 @@
+/* Approved training-scheduling proposal: existing forest/gold tokens and accessible list alternatives. */
+.schedule-manager .schedule-top{display:flex;justify-content:space-between;align-items:start;gap:20px;flex-wrap:wrap;margin-bottom:20px}
+.schedule-manager .schedule-columns{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,1fr);gap:20px;align-items:start}
+.schedule-manager .schedule-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.schedule-manager fieldset{border:0;padding:0;margin:0;min-width:0}.schedule-manager legend{font-weight:600;margin-bottom:12px}
+.schedule-manager .schedule-fields label{margin:0}.schedule-manager label input,.schedule-manager label select{display:block;margin-top:6px}
+.schedule-manager .schedule-time legend{margin-bottom:6px}.schedule-manager .schedule-time>div{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:8px}.schedule-manager .schedule-time label{font-size:12px}.schedule-manager .schedule-time select{width:100%;padding-inline:8px}
+.schedule-manager .schedule-toolbar{display:flex;gap:16px;align-items:end;flex-wrap:wrap}.schedule-manager .schedule-toolbar label{margin:0;min-width:145px;flex:1}
+.schedule-manager .schedule-segment{display:flex;border:1px solid var(--line);border-radius:8px;padding:4px;gap:4px}
+.schedule-manager .schedule-segment button{background:var(--card);color:var(--forest)}.schedule-manager .schedule-segment button[aria-pressed=true]{background:var(--forest);color:var(--card)}
+.schedule-manager .schedule-records{list-style:none;margin:12px 0;padding:0}.schedule-manager .schedule-records>li{border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:10px;overflow-wrap:anywhere}
+.schedule-manager .schedule-records h3,.schedule-manager .schedule-records p{margin:4px 0}.schedule-manager small{display:block;color:var(--muted)}
+.schedule-manager .schedule-badge{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--line);color:var(--ink)}
+.schedule-manager .schedule-badge.draft{background:var(--warning-surface);color:var(--ink)}.schedule-manager .schedule-badge.published{background:var(--success-surface);color:var(--forest)}.schedule-manager .schedule-badge.cancelled{background:var(--danger-surface);color:var(--danger)}
+.schedule-manager .schedule-summary{background:var(--forest);color:var(--card)}.schedule-manager .schedule-summary h2{color:var(--card)}.schedule-manager .schedule-summary dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:14px;margin:0}
+.schedule-manager .schedule-summary dt{color:var(--card);opacity:.88}.schedule-manager .schedule-summary dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.schedule-manager .schedule-check{display:flex;align-items:start;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-weight:400}
+.schedule-manager .schedule-check input{width:20px;min-height:20px;height:20px;margin:2px 0 0;flex-shrink:0;accent-color:var(--forest)}
+.schedule-manager .schedule-check>span,.schedule-manager .schedule-records>li>div,.schedule-manager .schedule-records>li>span{min-width:0;overflow-wrap:anywhere}
+.schedule-manager .schedule-search{display:flex;align-items:end;gap:12px}.schedule-manager .schedule-search label{flex:1}.schedule-manager .schedule-counter{font-size:24px;font-weight:700}.schedule-manager .schedule-counter small{display:inline;font-size:13px;font-weight:400}
+.schedule-manager .schedule-empty{padding:28px;text-align:center;border:1px dashed var(--line-strong);border-radius:12px}.schedule-manager .schedule-reload{margin-top:12px}
+.schedule-manager dialog{width:min(640px,calc(100% - 32px));max-height:90dvh;overflow:auto;border:1px solid var(--line);border-radius:16px;padding:28px;color:var(--ink);box-shadow:var(--shadow-lg)}
+.schedule-manager dialog::backdrop{background:rgb(13 34 46 / 55%)}.schedule-manager dialog .actions{justify-content:flex-end;margin-top:24px}.schedule-manager button{min-height:44px}
+.schedule-manager .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.schedule-manager .notice.error{background:var(--danger-surface);color:var(--danger)}
+.schedule-manager aside{min-width:0}.schedule-manager .schedule-recommendation select{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.schedule-manager button.danger{background:var(--danger);color:var(--card);border-color:var(--danger)}
+.schedule-manager textarea{display:block;width:100%;box-sizing:border-box;min-height:96px;margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:12px;font:inherit;resize:vertical}
+.schedule-manager textarea:focus-visible{outline:2px solid var(--forest);outline-offset:2px}
+@media(max-width:1000px){.schedule-manager .schedule-columns{grid-template-columns:1fr}}
+@media(max-width:600px){.schedule-manager .schedule-fields{grid-template-columns:1fr}.schedule-manager .schedule-records>li{align-items:start;flex-direction:column}.schedule-manager .schedule-summary dl{grid-template-columns:1fr;gap:6px}.schedule-manager .schedule-summary dd{margin-bottom:8px}.schedule-manager .schedule-toolbar{align-items:stretch}.schedule-manager .schedule-toolbar label{min-width:100%}.schedule-manager dialog{padding:20px}}
+
+/* Keep the labelled search field and action on a shared control baseline. */
+.schedule-manager .schedule-search{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;margin-block:20px}
+.schedule-manager .schedule-search label{margin:0;min-width:0}.schedule-manager .schedule-search input{margin-bottom:0;min-height:44px}
+.schedule-manager .schedule-search button{margin:0;min-height:44px;align-self:end}
+.schedule-manager .schedule-editing{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.schedule-manager #availability-editor h3{scroll-margin-top:24px}.schedule-manager #availability-editor h3:focus{outline:2px solid var(--gold);outline-offset:6px}
+@media(max-width:480px){.schedule-manager .schedule-search{grid-template-columns:1fr}.schedule-manager .schedule-search button{justify-self:start}}

@@ -1,0 +1,29 @@
+name: oak-defense
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: oak_defense
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${OFFLINE_DB_PASSWORD:?Run offline prepare first}
+    ports:
+      - "127.0.0.1:55433:5432"
+    volumes:
+      - defense-db:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/001-marker.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d oak_defense"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:8025:8025"
+    volumes:
+      - defense-mail:/data
+    environment:
+      MP_DATABASE: /data/mailpit.db
+volumes:
+  defense-db:
+  defense-mail:

@@ -1,0 +1,49 @@
+{
+  "name": "@oak/api",
+  "version": "0.0.1",
+  "private": true,
+  "prisma": {
+    "seed": "node --import tsx prisma/seed.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "offline:prepare": "node --import tsx scripts/offline-defense.ts prepare",
+    "offline:migrate": "node --import tsx scripts/offline-defense.ts migrate",
+    "offline:seed": "node --import tsx scripts/offline-defense.ts seed",
+    "offline:credentials": "node --import tsx scripts/offline-defense.ts credentials",
+    "dev:offline": "prisma generate && node --import tsx scripts/offline-defense.ts api",
+    "predev": "prisma generate",
+    "dev": "tsx watch src/server.ts",
+    "build": "npm --prefix ../.. run build --workspace=@oak/shared && tsc --project tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "typecheck:tests": "tsc --project tsconfig.tests.json",
+    "start": "node --conditions=oak-runtime dist/server.js",
+    "test": "vitest run --passWithNoTests",
+    "test:watch": "vitest",
+    "db:migrate": "prisma migrate dev",
+    "db:generate": "prisma generate",
+    "db:seed": "tsx prisma/seed.ts",
+    "start:reminders": "node --conditions=oak-runtime dist/workers/enrollment-reminders.js",
+    "check:artifact": "node --conditions=oak-runtime scripts/check-production-artifact.mjs"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.0.0",
+    "argon2": "^0.41.0",
+    "express": "^4.21.0",
+    "express-rate-limit": "^7.4.0",
+    "helmet": "^8.0.0",
+    "sharp": "0.35.5",
+    "zod": "^3.23.0",
+    "@oak/shared": "*"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/supertest": "^6.0.0",
+    "prisma": "^6.0.0",
+    "supertest": "^7.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  }
+}

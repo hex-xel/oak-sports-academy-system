@@ -1,0 +1,11 @@
+{
+  "mode": "synthetic",
+  "gcash": {
+    "payeeName": "Oak Sports Academy - Demo Payee",
+    "qrAssetFile": "gcash-qr.png"
+  },
+  "qrPh": {
+    "payeeName": "Oak Sports Academy - Demo Payee",
+    "qrAssetFile": "qr-ph-qr.png"
+  }
+}

@@ -1,0 +1,1347 @@
+// Source: specs/001-user-login/data-model.md, approved T016 alignment (2026-11-02).
+// SQL policies, grants, and CHECK constraints are added in T019; Prisma models alone
+// do not enforce RLS, append-only audit access, or lowercase hexadecimal hashes.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+/// Server-assigned roles; permissions never come from client-submitted role names.
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+/// Academy approval changes PENDING_APPROVAL to ACTIVE; email verification is separate.
+enum AccountStatus {
+  ACTIVE
+  PENDING_APPROVAL
+  SUSPENDED
+}
+
+/// Account holder, separate from future participant/guardian profile records.
+model User {
+  id              String        @id @default(uuid()) @db.Uuid
+  email           String        @unique
+  passwordHash    String
+  displayName     String?
+  role            Role          @default(STUDENT)
+  status          AccountStatus @default(PENDING_APPROVAL)
+  emailVerifiedAt DateTime?
+  lastSignInAt    DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  sessions        Session[]
+  passwordRecovery StudentPasswordRecovery?
+  trialSlotOperations TrialSlotOperation[]
+  /// Current attempt used by Student-facing reads.
+  registration    RegistrationApplication? @relation("CurrentRegistration")
+  /// Prior rejected attempts retain their documents, decisions and delivery records.
+  registrationHistory RegistrationApplication[] @relation("RegistrationHistory")
+  profilePhotos StudentProfilePhoto[]
+  enrollmentCheckouts EnrollmentCheckout[]
+  enrollmentPaymentDecisions EnrollmentPayment[]
+
+  @@index([role])
+  @@map("users")
+}
+
+/// Server-owned, expiring Student password recovery challenge.
+model StudentPasswordRecovery {
+  userId      String   @id @map("user_id") @db.Uuid
+  codeDigest  String   @map("code_digest")
+  proofDigest String?  @map("proof_digest")
+  attempts    Int      @default(0)
+  issuedAt    DateTime @map("issued_at") @db.Timestamptz
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("student_password_recovery")
+}
+
+/// Only the token hash is persisted; expiry and revocation are enforced by the service.
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  tokenHash  String    @unique @db.Char(64)
+  userId     String    @db.Uuid
+  expiresAt  DateTime
+  lastActivityAt DateTime @default(now())
+  idleExpiresAt DateTime
+  revokedAt  DateTime?
+  ipAddress  String?   @db.VarChar(45)
+  userAgent  String?   @db.VarChar(255)
+  createdAt  DateTime  @default(now())
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// Standalone attempts include unknown emails, so no required User relation is present.
+model SignInAttempt {
+  id         String   @id @default(uuid()) @db.Uuid
+  email      String
+  ipAddress  String   @db.VarChar(45)
+  succeeded  Boolean
+  createdAt  DateTime @default(now())
+
+  @@index([email, createdAt])
+  @@index([ipAddress, createdAt])
+  @@map("sign_in_attempts")
+}
+
+/// Historical actor/target IDs intentionally have no cascading foreign keys.
+/// Unique previousHash prevents two records linking to the same predecessor.
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  timestamp    DateTime @default(now()) @db.Timestamptz(3)
+  userId       String   @db.Uuid
+  action       String
+  targetEntity String
+  targetId     String
+  payloadHash  String   @db.Char(64)
+  previousHash String   @unique @db.Char(64)
+  currentHash  String   @unique @db.Char(64)
+
+  @@index([timestamp])
+  @@map("audit_logs")
+}
+
+/// Internal completion stage; separate from assessment and account eligibility.
+enum RegistrationStage {
+  DRAFT
+  SUBMITTED
+}
+
+/// Enrolled is reserved for the later enrollment/payment workflow.
+enum RegistrationStatus {
+  NEW
+  FREE_TRIAL_SCHEDULED
+  APPROVED
+  REJECTED
+  ENROLLED
+}
+
+/// Server-mapped values from the existing student-type choices.
+enum RegistrationStudentType {
+  NEW_WHITE_BELT
+  EXPERIENCED
+}
+
+/// Private required file slots; original filenames are not object keys.
+enum RegistrationDocumentSlot {
+  PHOTO_2X2
+  VALID_ID
+  VALID_ID_BACK
+}
+
+/// Pending uploads cannot be attached to a final registration.
+enum RegistrationDocumentState {
+  PENDING
+  READY
+  ATTACHED
+}
+
+/// Transactional message purpose, never an authority or business status.
+enum RegistrationEmailKind {
+  OTP
+  TRIAL
+  RESULT
+}
+
+/// Sent means provider acceptance, not confirmed inbox receipt.
+enum RegistrationEmailState {
+  PENDING
+  SENT
+  FAILED
+}
+
+/// One application per account; operation hashes support safe idempotent retries.
+model RegistrationApplication {
+  id                    String @id @default(uuid()) @db.Uuid
+  userId                String @db.Uuid
+  currentUserId         String? @unique(map: "registration_applications_current_user_key") @db.Uuid
+  /// Applied only when a reapplication verifies its own mailbox challenge.
+  pendingPasswordHash   String?
+  workflowVersion       Int @default(1) @map("workflow_version")
+  registeredEmail       String @default(dbgenerated())
+  studentType           RegistrationStudentType
+  stage                 RegistrationStage @default(DRAFT)
+  status                RegistrationStatus @default(NEW)
+  version               Int @default(1)
+  startOperationId      String @unique @db.Uuid
+  verificationWindowStartedAt DateTime? @db.Timestamptz(3)
+  draftActiveUntil      DateTime? @db.Timestamptz(3)
+  submitOperationId     String? @unique @db.Uuid
+  submissionHash        String? @db.Char(64)
+  submittedAt           DateTime? @db.Timestamptz(3)
+  approvedAt            DateTime? @db.Timestamptz(3)
+  rejectedAt            DateTime? @db.Timestamptz(3)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+  user                  User @relation("RegistrationHistory", fields: [userId], references: [id], onDelete: Restrict)
+  currentAccount        User? @relation("CurrentRegistration", fields: [currentUserId], references: [id], onDelete: Restrict)
+  trialChoice           RegistrationTrialChoice?
+  submissionEmail       RegistrationSubmissionEmail?
+  trialChangeEmails     TrialSlotChangeEmail[]
+  capabilities          RegistrationCapability[]
+  challenge             EmailVerificationChallenge?
+  profile               StudentProfile?
+  consents              ConsentEvidence[]
+  documents             RegistrationDocument[]
+  profilePhotos         StudentProfilePhoto[]
+  trial                 TrialAssessment?
+  deliveries            EmailDelivery[]
+  enrollmentCheckouts   EnrollmentCheckout[]
+  enrollment            StudentEnrollment?
+
+  @@unique([id, userId])
+  @@index([stage, status, submittedAt, id])
+  @@index([userId, createdAt, id], map: "registration_applications_user_history")
+  @@map("registration_applications")
+}
+
+/// Registration-only hash proof. T005 verifies expiry/stage; never a login session.
+model RegistrationCapability {
+  id                    String @id @default(uuid()) @db.Uuid
+  applicationId         String @db.Uuid
+  tokenHash             String @unique @db.Char(64)
+  challengeVersion      Int
+  verifiedAt            DateTime? @db.Timestamptz(3)
+  expiresAt             DateTime @db.Timestamptz(3)
+  revokedAt             DateTime? @db.Timestamptz(3)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  application           RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@index([applicationId])
+  @@index([expiresAt])
+  @@map("registration_capabilities")
+}
+
+/// One current challenge per application; resend rotates ID/digest/version atomically.
+model EmailVerificationChallenge {
+  id                    String @id @default(uuid()) @db.Uuid
+  applicationId         String @unique @db.Uuid
+  codeDigest            String @db.Char(64)
+  version               Int @default(1)
+  attempts              Int @default(0)
+  consumedAt            DateTime? @db.Timestamptz(3)
+  expiresAt             DateTime @db.Timestamptz(3)
+  resendAfter           DateTime @db.Timestamptz(3)
+  issueOperationId      String @unique @db.Uuid
+  issuedAt              DateTime @default(now()) @db.Timestamptz(3)
+  application           RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@map("email_verification_challenges")
+}
+
+/// Persisted only at final submission; DOB is a calendar date, not a UTC instant.
+model StudentProfile {
+  id                    String @id @default(uuid()) @db.Uuid
+  applicationId         String @unique @db.Uuid
+  firstName             String @db.VarChar(100)
+  middleName            String? @db.VarChar(100)
+  surname               String @db.VarChar(100)
+  gender                String @db.VarChar(10)
+  dateOfBirth           DateTime @db.Date
+  ageAtSubmission       Int
+  mobile                String @db.VarChar(10)
+  houseAndLot           String @db.VarChar(255)
+  barangay              String @db.VarChar(100)
+  municipality          String @db.VarChar(100)
+  province              String @db.VarChar(100)
+  guardianName          String? @db.VarChar(200)
+  guardianRelationship  String? @db.VarChar(20)
+  guardianOccupation    String? @db.VarChar(100)
+  guardianContact       String? @db.VarChar(10)
+  validIdType           String @db.VarChar(30)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  application           RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@index([surname, firstName, applicationId])
+  @@map("student_profiles")
+}
+
+/// Immutable accepted version and three required agreements; precedes private uploads.
+model ConsentEvidence {
+  id                    String @id @default(uuid()) @db.Uuid
+  applicationId         String @db.Uuid
+  operationId           String @unique @db.Uuid
+  policyVersion         String @db.VarChar(80)
+  waiver                Boolean
+  fitness               Boolean
+  terms                 Boolean
+  acceptedAt            DateTime @default(now()) @db.Timestamptz(3)
+  application           RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  documents             RegistrationDocument[]
+
+  @@unique([applicationId, id])
+  @@index([applicationId, acceptedAt])
+  @@map("consent_evidence")
+}
+
+/// Private replacement history; the CURRENT-per-user partial unique index is maintained in SQL.
+model StudentProfilePhoto {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  applicationId String @db.Uuid
+  operationId String @db.Uuid
+  replacesPhotoId String? @db.Uuid
+  objectKey String @unique @db.VarChar(255)
+  mimeType String @db.VarChar(10)
+  byteSize Int
+  width Int
+  height Int
+  checksum String @db.Char(64)
+  state String @default("STAGED") @db.VarChar(8)
+  version Int @default(1)
+  cleanupPending Boolean @default(false)
+  cleanedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  readyAt DateTime? @db.Timestamptz(3)
+  savedAt DateTime? @db.Timestamptz(3)
+  saveReceipt Json? @db.JsonB
+  retiredAt DateTime? @db.Timestamptz(3)
+  user User @relation(fields:[userId],references:[id],onDelete:Restrict,onUpdate:NoAction,map:"profile_photo_student")
+  application RegistrationApplication @relation(fields:[applicationId,userId],references:[id,userId],onDelete:Restrict,onUpdate:NoAction,map:"profile_photo_application_owner")
+  @@unique([userId,operationId])
+  @@index([userId,createdAt,id],map:"profile_photo_own_history")
+  @@map("student_profile_photos")
+}
+
+/// Upload attempts retain metadata only; SQL uniquely limits attached current slots.
+model RegistrationDocument {
+  id                    String @id @default(uuid()) @db.Uuid
+  applicationId         String @db.Uuid
+  consentId             String @db.Uuid
+  operationId           String @unique @db.Uuid
+  slot                  RegistrationDocumentSlot
+  state                 RegistrationDocumentState @default(PENDING)
+  cleanupPending        Boolean @default(false)
+  objectKey             String @unique @db.VarChar(255)
+  mimeType              String @db.VarChar(20)
+  byteSize              Int
+  width                 Int
+  height                Int
+  checksum              String @db.Char(64)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+  application           RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  consent               ConsentEvidence @relation(fields: [applicationId, consentId], references: [applicationId, id], onDelete: Restrict)
+
+  @@index([applicationId, slot, state])
+  @@map("registration_documents")
+}
+
+/// One current assessment per application; UTC instants displayed in Asia/Manila.
+model TrialAssessment {
+  noShow Boolean @default(false) @map("no_show")
+  decisionNote String? @map("decision_note")
+  id                    String @id @default(uuid()) @db.Uuid
+  applicationId         String @unique @db.Uuid
+  operationId           String @unique @db.Uuid
+  decisionOperationId   String? @unique @db.Uuid
+  version               Int @default(1)
+  startsAt              DateTime @db.Timestamptz(3)
+  endsAt                DateTime @db.Timestamptz(3)
+  timezone              String @default("Asia/Manila") @db.VarChar(40)
+  capacity              Int
+  scheduledBy           String @db.Uuid
+  decidedBy             String? @db.Uuid
+  completedAt           DateTime? @db.Timestamptz(3)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+  application           RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  result                FreeTrialAssessmentResult?
+
+  @@index([startsAt, id])
+  @@index([completedAt, startsAt])
+  @@map("trial_assessments")
+}
+
+/// Applicant-facing result recorded atomically with the trial decision.
+model FreeTrialAssessmentResult {
+  applicationId String @id @map("application_id") @db.Uuid
+  operationId   String @unique @map("operation_id") @db.Uuid
+  result        Json
+  trial         TrialAssessment @relation(fields: [applicationId], references: [applicationId], onDelete: Cascade)
+
+  @@map("free_trial_assessment_results")
+}
+
+/// Delivery metadata only: no plaintext OTP, token, email body or credential payload.
+model EmailDelivery {
+  trialSnapshot         Json? @map("trial_snapshot")
+  id                    String @id @default(uuid()) @db.Uuid
+  applicationId         String @db.Uuid
+  operationId           String @unique @db.Uuid
+  kind                  RegistrationEmailKind
+  eventVersion          Int
+  state                 RegistrationEmailState @default(PENDING)
+  idempotencyKey        String @unique @db.VarChar(256)
+  providerId            String? @db.VarChar(255)
+  reasonCode            String? @db.VarChar(60)
+  attemptCount          Int @default(0)
+  acceptedAt            DateTime? @db.Timestamptz(3)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+  application           RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+
+  @@unique([applicationId, kind, eventVersion])
+  @@index([state, createdAt])
+  @@map("email_deliveries")
+}
+
+/// Durable non-authorizing flow: duplicates must not reveal account existence via retry behavior.
+model RegistrationDecoyFlow {
+  id               String @id @default(uuid()) @db.Uuid
+  startOperationId String @unique @db.Uuid
+  operationId      String @unique @db.Uuid
+  tokenHash        String @unique @db.Char(64)
+  challengeId      String @db.Uuid
+  attempts         Int @default(0)
+  issueTimes       DateTime[] @db.Timestamptz(3)
+  codeExpiresAt    DateTime @db.Timestamptz(3)
+  resendAfter      DateTime @db.Timestamptz(3)
+  expiresAt        DateTime @db.Timestamptz(3)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("registration_decoy_flows")
+}
+
+/// Manual payment lifecycle, distinct from account/registration/package states.
+enum EnrollmentPaymentStatus {
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
+/// Approved manual transfer methods; selecting one never establishes settlement.
+enum EnrollmentPaymentMethod {
+  GCASH
+  QR_PH
+}
+
+/// Current server-owned Group offer. Existing checkouts snapshot its immutable terms.
+model TrainingOffer {
+  id String @id @default(uuid()) @db.Uuid
+  code String @unique @db.VarChar(64)
+  purpose String @default("FIRST") @db.VarChar(7)
+  studentType RegistrationStudentType
+  amountDueCentavos Int
+  includesUniform Boolean
+  paidSessions Int @default(8)
+  bonusSessions Int @default(2)
+  classMinutes Int @default(90)
+  version Int @default(1)
+  enabled Boolean @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  checkouts EnrollmentCheckout[]
+  @@unique([id, purpose], map: "training_offer_purpose_key")
+  @@map("training_offers")
+}
+
+/// Own checkout snapshot; SQL forbids later edits, including after fee changes.
+model EnrollmentCheckout {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  purpose String @default("FIRST") @db.VarChar(7)
+  applicationId String @db.Uuid
+  offerId String @db.Uuid
+  offerVersion Int
+  offerCode String @db.VarChar(64)
+  studentType RegistrationStudentType
+  amountDueCentavos Int
+  includesUniform Boolean
+  paidSessions Int
+  bonusSessions Int
+  classMinutes Int
+  frequency Int
+  availability String @db.VarChar(8)
+  program String? @db.VarChar(8)
+  destinationSnapshot Json @db.JsonB
+  operationId String @unique @db.Uuid
+  payloadHash String @db.Char(64)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  application RegistrationApplication @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Restrict)
+  offer TrainingOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  payments EnrollmentPayment[]
+  receipts PaymentReceipt[]
+  renewalContext RenewalCheckoutContext?
+  @@unique([id, userId, purpose], map: "checkout_purpose_owner_key")
+  @@unique([id, userId, amountDueCentavos])
+  @@index([userId, createdAt, id])
+  @@map("enrollment_checkouts")
+}
+
+/// Reference reservation survives rejection; one Pending per Student is a SQL partial index.
+model EnrollmentPayment {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  purpose String @default("FIRST") @db.VarChar(7)
+  checkoutId String @db.Uuid
+  amountSentCentavos Int
+  method EnrollmentPaymentMethod
+  reference String @db.VarChar(100)
+  canonicalReference String @unique @db.VarChar(100)
+  status EnrollmentPaymentStatus @default(PENDING)
+  version Int @default(1)
+  operationId String @unique @db.Uuid
+  payloadHash String @db.Char(64)
+  decisionOperationId String? @unique @db.Uuid
+  decisionHash String? @db.Char(64)
+  decidedBy String? @db.Uuid
+  decidedAt DateTime? @db.Timestamptz(3)
+  reason String? @db.VarChar(300)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  checkout EnrollmentCheckout @relation(fields: [checkoutId, userId, amountSentCentavos], references: [id, userId, amountDueCentavos], onDelete: Restrict)
+  decidedByUser User? @relation(fields: [decidedBy], references: [id], onDelete: Restrict)
+  enrollment StudentEnrollment?
+  outcome PaymentOutcome?
+  receipt PaymentReceipt?
+  moduleProgressRevisions ModuleProgressRevision[]
+  renewalActivation RenewalActivation?
+  @@unique([id, userId, purpose], map: "payment_purpose_owner_key")
+  @@unique([id, userId])
+  @@index([userId, createdAt, id])
+  @@index([status, createdAt, id])
+  @@map("enrollment_payments")
+}
+
+/// Private staged image evidence; only reviewed upload procedures may write at runtime.
+enum PaymentReceiptState {
+  PENDING
+  READY
+  FAILED
+}
+
+/// Immutable validated metadata and an optional one-time payment attachment; no image bytes or signed URLs.
+model PaymentReceipt {
+  id String @id @db.Uuid
+  operationId String @unique @db.Uuid
+  userId String @db.Uuid
+  checkoutId String @db.Uuid
+  amountDueCentavos Int
+  paymentId String? @unique @db.Uuid
+  objectKey String @unique
+  mimeType String @db.VarChar(10)
+  byteSize Int
+  checksum String @db.Char(64)
+  width Int
+  height Int
+  state PaymentReceiptState @default(PENDING)
+  cleanupPending Boolean @default(false)
+  /// Durable renewal upload cleanup deadline; null for legacy/first receipts.
+  cleanupNotBefore DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  readyAt DateTime? @db.Timestamptz(3)
+  checkout EnrollmentCheckout @relation(fields: [checkoutId, userId, amountDueCentavos], references: [id, userId, amountDueCentavos], onDelete: Restrict, map: "payment_receipt_checkout")
+  payment EnrollmentPayment? @relation(fields: [paymentId, userId], references: [id, userId], onDelete: Restrict, map: "payment_receipt_payment")
+  @@unique([paymentId, userId], map: "payment_receipts_paymentId_userId_key")
+  @@index([userId, createdAt, id], map: "payment_receipts_user_created_idx")
+  @@index([checkoutId], map: "payment_receipts_checkout_idx")
+  @@map("payment_receipts")
+}
+
+/// Exactly one first enrollment per Student/application and confirming payment.
+model StudentEnrollment {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @unique @db.Uuid
+  applicationId String @unique @db.Uuid
+  paymentId String @unique @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  application RegistrationApplication @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Restrict)
+  payment EnrollmentPayment @relation(fields: [paymentId, userId], references: [id, userId], onDelete: Restrict)
+  entitlements PackageEntitlement[]
+  currentPackage EnrollmentCurrentPackage?
+  renewalCheckouts RenewalCheckoutContext[]
+  moduleProgress ModuleProgress[]
+  moduleProgressOperations ModuleProgressOperation[]
+  @@unique([id, userId])
+  @@unique([applicationId, userId])
+  @@unique([paymentId, userId])
+  @@map("student_enrollments")
+}
+
+/// Private assessed projection. SQL enforces version/history agreement; no runtime table access.
+model ModuleProgress {
+  id String @id @default(uuid()) @db.Uuid
+  enrollmentId String @db.Uuid
+  userId String @db.Uuid
+  module Int
+  state String @default("IN_PROGRESS") @db.VarChar(11)
+  version Int @default(1)
+  completedAt DateTime? @db.Timestamptz(3)
+  /// Deferred composite SQL FK binds this pointer to this projection's exact revision/state/time.
+  latestRevisionId String? @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  enrollment StudentEnrollment @relation(fields: [enrollmentId, userId], references: [id, userId], onDelete: Restrict, map: "module_progress_enrollment_source")
+  revisions ModuleProgressRevision[]
+  @@unique([enrollmentId, module], map: "module_progress_enrollment_module_key")
+  @@unique([id, enrollmentId, userId, module], map: "module_progress_identity_key")
+  @@index([userId, module])
+  @@index([latestRevisionId])
+  @@map("module_progress")
+}
+
+/// Immutable actor/target/hash-bound original result; private assessment text belongs only in revisions.
+model ModuleProgressOperation {
+  operationId String @id @db.Uuid
+  actorId String @db.Uuid
+  enrollmentId String @db.Uuid
+  userId String @db.Uuid
+  module Int
+  action String @db.VarChar(8)
+  expectedVersion Int
+  requestHash String @db.VarChar(64)
+  receipt Json @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  enrollment StudentEnrollment @relation(fields: [enrollmentId, userId], references: [id, userId], onDelete: Restrict, map: "module_operation_enrollment_source")
+  revisions ModuleProgressRevision[]
+  @@unique([operationId, actorId, enrollmentId, userId, module, action, expectedVersion], map: "module_operation_source_key")
+  @@index([actorId, createdAt])
+  @@index([enrollmentId, userId, module, createdAt], map: "module_operations_enrollment_history_idx")
+  @@map("module_progress_operations")
+}
+
+/// Append-only assessed completion/reversal with owner-consistent paid source and operation.
+model ModuleProgressRevision {
+  id String @id @default(uuid()) @db.Uuid
+  progressId String @db.Uuid
+  enrollmentId String @db.Uuid
+  userId String @db.Uuid
+  module Int
+  version Int
+  oldState String @db.VarChar(11)
+  newState String @db.VarChar(11)
+  sourcePaymentId String @db.Uuid
+  actorId String @db.Uuid
+  operationId String @unique @db.Uuid
+  action String @db.VarChar(8)
+  expectedVersion Int
+  note String @db.VarChar(300)
+  dependencySnapshot Json @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  progress ModuleProgress @relation(fields: [progressId, enrollmentId, userId, module], references: [id, enrollmentId, userId, module], onDelete: Restrict, map: "module_revision_progress_source")
+  payment EnrollmentPayment @relation(fields: [sourcePaymentId, userId], references: [id, userId], onDelete: Restrict, map: "module_revision_paid_source")
+  operation ModuleProgressOperation @relation(fields: [operationId, actorId, enrollmentId, userId, module, action, expectedVersion], references: [operationId, actorId, enrollmentId, userId, module, action, expectedVersion], onDelete: Restrict, map: "module_revision_operation_source")
+  @@unique([progressId, version], map: "module_revision_version_key")
+  @@unique([id, progressId, enrollmentId, userId, module, version, newState, createdAt], map: "module_revision_projection_key")
+  @@index([sourcePaymentId, userId])
+  @@index([enrollmentId, userId, module, createdAt, id], map: "module_revisions_enrollment_history_idx")
+  @@map("module_progress_revisions")
+}
+
+/// Immutable paid cycle; SQL preserves exactly one first grant and checked renewal totals.
+model PackageEntitlement {
+  id String @id @default(uuid()) @db.Uuid
+  enrollmentId String @db.Uuid
+  userId String @db.Uuid
+  kind String @default("FIRST") @db.VarChar(7)
+  cycleNumber Int @default(0)
+  baseSessions Int @default(10)
+  redeemedSessions Int @default(0)
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt DateTime @db.Timestamptz(3)
+  totalSessions Int @default(10)
+  usedSessions Int @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  enrollment StudentEnrollment @relation(fields: [enrollmentId, userId], references: [id, userId], onDelete: Restrict)
+  scheduleAssignments SessionAssignment[]
+  currentPointers EnrollmentCurrentPackage[]
+  renewalQuotes RenewalCheckoutContext[]
+  successorActivations RenewalActivation[] @relation("RenewalSuccessor")
+  predecessorActivations RenewalActivation[] @relation("RenewalPredecessor")
+  medicalRedemptionSources MedicalCreditRedemption[]
+  @@unique([id, userId])
+  @@unique([enrollmentId, cycleNumber], map: "package_enrollment_cycle_key")
+  @@unique([id, enrollmentId, userId, cycleNumber], map: "package_cycle_owner_key")
+  @@index([userId, startsAt, id])
+  @@map("package_entitlements")
+}
+
+/// One authoritative current cycle per first-enrollment lineage; changes require atomic activation.
+model EnrollmentCurrentPackage {
+  enrollmentId String @id @db.Uuid
+  userId String @unique @db.Uuid
+  entitlementId String @unique @db.Uuid
+  cycleNumber Int @default(0)
+  version Int @default(1)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  enrollment StudentEnrollment @relation(fields: [enrollmentId, userId], references: [id, userId], onDelete: Restrict, map: "current_package_enrollment_source")
+  entitlement PackageEntitlement @relation(fields: [entitlementId, enrollmentId, userId, cycleNumber], references: [id, enrollmentId, userId, cycleNumber], onDelete: Restrict, map: "current_package_cycle_source")
+  @@unique([enrollmentId, userId], map: "current_package_enrollment_owner_key")
+  @@map("enrollment_current_package")
+}
+
+/// Immutable renewal-only quote context; existing checkout stores the frozen fee/preferences.
+model RenewalCheckoutContext {
+  checkoutId String @id @db.Uuid
+  userId String @db.Uuid
+  purpose String @default("RENEWAL") @db.VarChar(7)
+  enrollmentId String @db.Uuid
+  predecessorId String @db.Uuid
+  predecessorCycle Int
+  currentPackageVersion Int
+  progressVersion Int
+  module Int?
+  operationId String @unique @db.Uuid
+  requestHash String @db.Char(64)
+  estimatedMedicalCredits Int @default(0)
+  retrievedAt DateTime @default(now()) @db.Timestamptz(3)
+  checkout EnrollmentCheckout @relation(fields: [checkoutId, userId, purpose], references: [id, userId, purpose], onDelete: Restrict, map: "renewal_context_checkout_source")
+  enrollment StudentEnrollment @relation(fields: [enrollmentId, userId], references: [id, userId], onDelete: Restrict, map: "renewal_context_enrollment_source")
+  predecessor PackageEntitlement @relation(fields: [predecessorId, enrollmentId, userId, predecessorCycle], references: [id, enrollmentId, userId, cycleNumber], onDelete: Restrict, map: "renewal_context_predecessor_source")
+  activation RenewalActivation?
+  @@unique([checkoutId, userId, purpose], map: "renewal_context_checkout_owner_key")
+  @@unique([checkoutId, userId], map: "renewal_context_identity_key")
+  @@index([enrollmentId, userId, retrievedAt], map: "renewal_context_enrollment_idx")
+  @@index([predecessorId], map: "renewal_context_predecessor_idx")
+  @@map("renewal_checkout_context")
+}
+
+/// Immutable confirmed successor and original result; single-use credit rows arrive in T006.
+model RenewalActivation {
+  id String @id @default(uuid()) @db.Uuid
+  paymentId String @unique @db.Uuid
+  checkoutId String @unique @db.Uuid
+  userId String @db.Uuid
+  purpose String @default("RENEWAL") @db.VarChar(7)
+  enrollmentId String @db.Uuid
+  predecessorId String @unique @db.Uuid
+  successorId String @unique @db.Uuid
+  predecessorCycle Int
+  cycleNumber Int
+  module Int?
+  progressVersion Int
+  redeemedSessions Int @default(0)
+  redemptionBatchId String @unique @db.Uuid
+  operationId String @unique @db.Uuid
+  actorId String @db.Uuid
+  requestHash String @db.Char(64)
+  receipt Json @db.JsonB
+  confirmedAt DateTime @db.Timestamptz(3)
+  payment EnrollmentPayment @relation(fields: [paymentId, userId, purpose], references: [id, userId, purpose], onDelete: Restrict, map: "renewal_activation_payment_source")
+  context RenewalCheckoutContext @relation(fields: [checkoutId, userId], references: [checkoutId, userId], onDelete: Restrict, map: "renewal_activation_context_source")
+  predecessor PackageEntitlement @relation("RenewalPredecessor", fields: [predecessorId, enrollmentId, userId, predecessorCycle], references: [id, enrollmentId, userId, cycleNumber], onDelete: Restrict, map: "renewal_activation_predecessor_source")
+  successor PackageEntitlement @relation("RenewalSuccessor", fields: [successorId, enrollmentId, userId, cycleNumber], references: [id, enrollmentId, userId, cycleNumber], onDelete: Restrict, map: "renewal_activation_successor_source")
+  medicalRedemptions MedicalCreditRedemption[]
+  @@unique([paymentId, userId, purpose], map: "renewal_activation_payment_owner_key")
+  @@unique([checkoutId, userId], map: "renewal_activation_context_owner_key")
+  @@unique([id, enrollmentId, userId, successorId, cycleNumber, operationId, actorId, redemptionBatchId, confirmedAt], map: "renewal_activation_redemption_key")
+  @@index([enrollmentId, userId, confirmedAt, id], map: "renewal_activation_history_idx")
+  @@map("renewal_activations")
+}
+
+/// Immutable own in-app outcome committed with the terminal payment decision.
+model PaymentOutcome {
+  id String @id @default(uuid()) @db.Uuid
+  paymentId String @unique @db.Uuid
+  userId String @db.Uuid
+  status EnrollmentPaymentStatus
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  payment EnrollmentPayment @relation(fields: [paymentId, userId], references: [id, userId], onDelete: Restrict)
+  delivery PaymentOutcomeDelivery?
+  @@unique([paymentId, userId])
+  @@index([userId, createdAt, id])
+  @@map("payment_outcomes")
+}
+
+/// Optional post-commit outcome email metadata; never a plaintext queue or authority.
+model PaymentOutcomeDelivery {
+  id String @id @default(uuid()) @db.Uuid
+  outcomeId String @unique @db.Uuid
+  state RegistrationEmailState @default(PENDING)
+  idempotencyKey String @unique @db.VarChar(256)
+  attemptCount Int @default(0)
+  providerId String? @db.VarChar(255)
+  reasonCode String? @db.VarChar(60)
+  acceptedAt DateTime? @db.Timestamptz(3)
+  leaseId String? @db.Uuid
+  leaseExpiresAt DateTime? @db.Timestamptz(3)
+  firstAttemptAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  outcome PaymentOutcome @relation(fields: [outcomeId], references: [id], onDelete: Restrict)
+  @@map("payment_outcome_deliveries")
+}
+
+/// Worker-only delivery intent. Privileges are provided by the claim and result functions.
+model EnrollmentReminderDelivery {
+  id            String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  applicationId String                 @map("application_id") @db.Uuid
+  approvedAt    DateTime               @map("approved_at") @db.Timestamptz(6)
+  state         RegistrationEmailState @default(PENDING)
+  attempts      Int                    @default(0)
+  createdAt     DateTime               @default(dbgenerated("statement_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  nextAttemptAt DateTime               @default(dbgenerated("statement_timestamp()")) @map("next_attempt_at") @db.Timestamptz(6)
+  leaseId       String?                @map("lease_id") @db.Uuid
+  providerId    String?                @map("provider_id") @db.VarChar(255)
+
+  @@unique([applicationId, approvedAt])
+  @@map("enrollment_reminder_deliveries")
+}
+
+/// Scheduling state is separate from attendance and package consumption.
+enum TrainingSessionState {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+
+/// Released reservations remain historical records, not deleted seats.
+enum SessionAssignmentState {
+  ACTIVE
+  RELEASED
+}
+
+/// Fixed owner-approved bands; maxAge=null denotes 16+.
+enum SchedulingAgeBandCode {
+  AGE_3_5
+  AGE_6_10
+  AGE_11_15
+  AGE_16_PLUS
+}
+
+/// Durable own-recipient changes; no provider delivery or unread claim.
+enum ScheduleEventKind {
+  ASSIGNED
+  CHANGED
+  CANCELLED
+}
+
+/// Reviewed mutation purposes; operation UUIDs never confer authorization.
+enum ScheduleMutationKind {
+  CONFIG
+  CREATE
+  UPDATE
+  PUBLISH
+  CANCEL
+}
+
+/// Immutable policy records initialized by the later Admin configuration workflow.
+model SchedulingAgeBand {
+  id String @id @default(uuid()) @db.Uuid
+  code SchedulingAgeBandCode
+  minAge Int
+  maxAge Int?
+  policyVersion Int @default(1)
+  sessions GroupTrainingSession[]
+  @@unique([code, policyVersion])
+  @@unique([id, policyVersion])
+  @@map("scheduling_age_bands")
+}
+
+/// Scheduling resource only: no login role, credentials or contact data.
+model SchedulingCoach {
+  id String @id @default(uuid()) @db.Uuid
+  displayName String @db.VarChar(120)
+  active Boolean @default(true)
+  version Int @default(1)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  availability SchedulingAvailability[]
+  sessions GroupTrainingSession[]
+  @@map("scheduling_coaches")
+}
+
+/// One simultaneous Group class per area; operational windows are explicit Admin data.
+model TrainingArea {
+  id String @id @default(uuid()) @db.Uuid
+  displayName String @db.VarChar(120)
+  active Boolean @default(true)
+  version Int @default(1)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  availability SchedulingAvailability[]
+  sessions GroupTrainingSession[]
+  @@map("training_areas")
+}
+
+/// Exactly one resource per dated window; no invented default operating hours.
+model SchedulingAvailability {
+  id String @id @default(uuid()) @db.Uuid
+  coachId String? @db.Uuid
+  areaId String? @db.Uuid
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt DateTime @db.Timestamptz(3)
+  version Int @default(1)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  coach SchedulingCoach? @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  area TrainingArea? @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  @@index([coachId, startsAt, endsAt])
+  @@index([areaId, startsAt, endsAt])
+  @@map("scheduling_availability")
+}
+
+/// No operational writes are exposed by the foundation migration.
+model GroupTrainingSession {
+  classType String @default("GROUP") @db.VarChar(5)
+  /// Explicit assessed Group module; null retains historical unclassified sessions and Experienced classes.
+  module Int? @db.SmallInt
+  id String @id @default(uuid()) @db.Uuid
+  ageBandId String @db.Uuid
+  ageBandVersion Int
+  coachId String @db.Uuid
+  areaId String @db.Uuid
+  studentType RegistrationStudentType
+  program String? @db.VarChar(8)
+  startsAt DateTime @db.Timestamptz(3)
+  endsAt DateTime @db.Timestamptz(3)
+  capacity Int @default(10)
+  state TrainingSessionState @default(DRAFT)
+  version Int @default(1)
+  displaySnapshot Json @db.JsonB
+  publishedAt DateTime? @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  cancellationReason String? @db.VarChar(300)
+  createdById String @db.Uuid
+  updatedById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  ageBand SchedulingAgeBand @relation(fields: [ageBandId, ageBandVersion], references: [id, policyVersion], onDelete: Restrict)
+  coach SchedulingCoach @relation(fields: [coachId], references: [id], onDelete: Restrict)
+  area TrainingArea @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  assignments SessionAssignment[]
+  revisions ScheduleRevision[]
+  @@index([state, startsAt, id])
+  @@index([coachId, startsAt])
+  @@index([areaId, startsAt])
+  @@map("group_training_sessions")
+}
+
+/// Composite paid-owner link; publication evidence gates own Student visibility.
+model SessionAssignment {
+  id String @id @default(uuid()) @db.Uuid
+  sessionId String @db.Uuid
+  studentId String @db.Uuid
+  entitlementId String @db.Uuid
+  state SessionAssignmentState @default(ACTIVE)
+  version Int @default(1)
+  eligibilitySnapshot Json @db.JsonB
+  publishedAt DateTime? @db.Timestamptz(3)
+  releasedAt DateTime? @db.Timestamptz(3)
+  releaseReason String? @db.VarChar(300)
+  createdById String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  session GroupTrainingSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  entitlement PackageEntitlement @relation(fields: [entitlementId, studentId], references: [id, userId], onDelete: Restrict)
+  events ScheduleRecipientEvent[]
+  attendance AttendanceRecord?
+  @@unique([sessionId, studentId])
+  @@unique([id, studentId, sessionId])
+  @@unique([id, studentId, sessionId, entitlementId], map: "session_assignments_attendance_source_key")
+  @@index([studentId, state, sessionId])
+  @@index([entitlementId, state])
+  @@map("session_assignments")
+}
+
+/// Immutable versioned Admin-only evidence; not a Student roster read path.
+model ScheduleRevision {
+  id String @id @default(uuid()) @db.Uuid
+  sessionId String @db.Uuid
+  version Int
+  actorId String @db.Uuid
+  operationId String @unique @db.Uuid
+  beforeSnapshot Json? @db.JsonB
+  afterSnapshot Json @db.JsonB
+  reason String? @db.VarChar(300)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  session GroupTrainingSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  operation SchedulingOperation @relation(fields: [operationId], references: [operationId], onDelete: Restrict)
+  events ScheduleRecipientEvent[]
+  @@unique([sessionId, version])
+  @@unique([id, sessionId])
+  @@map("schedule_revisions")
+}
+
+/// Immutable actor-bound replay receipt. Historical actor UUIDs do not cascade.
+model SchedulingOperation {
+  operationId String @id @db.Uuid
+  actorId String @db.Uuid
+  kind ScheduleMutationKind
+  targetId String @db.Uuid
+  requestHash String @db.Char(64)
+  resultSnapshot Json @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  revision ScheduleRevision?
+  @@index([actorId, createdAt])
+  @@map("scheduling_operations")
+}
+
+/// Immutable own-event history independent of payment outcome wire data.
+model ScheduleRecipientEvent {
+  id String @id @default(uuid()) @db.Uuid
+  recipientId String @db.Uuid
+  sessionId String @db.Uuid
+  assignmentId String @db.Uuid
+  revisionId String @db.Uuid
+  kind ScheduleEventKind
+  beforeSnapshot Json? @db.JsonB
+  afterSnapshot Json @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  assignment SessionAssignment @relation(fields: [assignmentId, recipientId, sessionId], references: [id, studentId, sessionId], onDelete: Restrict)
+  revision ScheduleRevision @relation(fields: [revisionId, sessionId], references: [id, sessionId], onDelete: Restrict)
+  @@unique([recipientId, revisionId, kind])
+  @@index([recipientId, createdAt, id])
+  @@map("schedule_recipient_events")
+}
+
+/// Explicit current attendance; no row projects Unmarked/version zero.
+model AttendanceRecord {
+  id String @id @default(uuid()) @db.Uuid
+  assignmentId String @unique @db.Uuid
+  studentId String @db.Uuid
+  sessionId String @db.Uuid
+  entitlementId String @db.Uuid
+  mark String @db.VarChar(8)
+  debit Int
+  version Int
+  absenceEpisodeId String? @db.Uuid
+  updatedById String @db.Uuid
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  assignment SessionAssignment @relation(fields: [assignmentId, studentId, sessionId, entitlementId], references: [id, studentId, sessionId, entitlementId], onDelete: Restrict, map: "attendance_record_source")
+  revisions AttendanceRevision[]
+  evidence AbsenceEvidence[]
+  requests AbsenceRequest[]
+  credit MedicalCarryCredit?
+  @@unique([assignmentId, studentId, sessionId, entitlementId], map: "attendance_record_assignment_source_key")
+  @@unique([id, entitlementId, studentId], map: "attendance_record_identity_key")
+  @@index([studentId, sessionId])
+  @@index([sessionId])
+  @@index([entitlementId])
+  @@map("attendance_records")
+}
+
+/// Actor-bound original receipt; no medical explanation or evidence is stored here.
+model AttendanceOperation {
+  operationId String @id @db.Uuid
+  actorId String @db.Uuid
+  sessionId String @db.Uuid
+  requestHash String @db.VarChar(64)
+  receipt Json @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  revisions AttendanceRevision[]
+  @@unique([operationId, actorId], map: "attendance_operation_actor_key")
+  @@index([actorId, createdAt])
+  @@index([sessionId])
+  @@map("attendance_operations")
+}
+
+/// Immutable transition history; one entry per attendance version, including zero-debit corrections.
+model AttendanceRevision {
+  id String @id @default(uuid()) @db.Uuid
+  attendanceId String @db.Uuid
+  entitlementId String @db.Uuid
+  studentId String @db.Uuid
+  version Int
+  oldMark String @db.VarChar(8)
+  newMark String @db.VarChar(8)
+  oldDebit Int
+  newDebit Int
+  actorId String @db.Uuid
+  operationId String @db.Uuid
+  correctionReason String? @db.VarChar(300)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  attendance AttendanceRecord @relation(fields: [attendanceId, entitlementId, studentId], references: [id, entitlementId, studentId], onDelete: Restrict, map: "attendance_revision_source")
+  operation AttendanceOperation @relation(fields: [operationId, actorId], references: [operationId, actorId], onDelete: Restrict, map: "attendance_revision_operation_actor")
+  entry PackageSessionEntry?
+  @@unique([attendanceId, version])
+  @@unique([id, attendanceId, entitlementId, studentId, newDebit], map: "attendance_revision_entry_source_key")
+  @@index([operationId])
+  @@index([entitlementId, studentId])
+  @@map("attendance_revisions")
+}
+
+/// Immutable integer debit journal; its entitlement sum must match the guarded used projection.
+model PackageSessionEntry {
+  id String @id @default(uuid()) @db.Uuid
+  revisionId String @unique @db.Uuid
+  attendanceId String @db.Uuid
+  entitlementId String @db.Uuid
+  studentId String @db.Uuid
+  delta Int
+  resultingDebit Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  revision AttendanceRevision @relation(fields: [revisionId, attendanceId, entitlementId, studentId, resultingDebit], references: [id, attendanceId, entitlementId, studentId, newDebit], onDelete: Restrict, map: "attendance_entry_revision_source")
+  @@unique([revisionId, attendanceId, entitlementId, studentId, resultingDebit], map: "attendance_entry_revision_identity_key")
+  @@index([entitlementId, studentId])
+  @@index([attendanceId])
+  @@map("package_session_entries")
+}
+
+/// Private actor-bound receipt for reason submission, evidence staging or medical decision.
+model AbsenceOperation {
+  operationId String @id @db.Uuid
+  actorId String @db.Uuid
+  kind String @db.VarChar(10)
+  targetId String @db.Uuid
+  requestHash String @db.VarChar(64)
+  receipt Json @db.JsonB
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  evidence AbsenceEvidence[]
+  requests AbsenceRequest[]
+  decisions AbsenceDecision[]
+  @@unique([operationId, actorId])
+  @@index([actorId, createdAt])
+  @@map("absence_operations")
+}
+
+/// Validated image metadata and recoverable staging state; no filename, URL or image bytes.
+model AbsenceEvidence {
+  id String @id @db.Uuid
+  operationId String @unique @db.Uuid
+  attendanceId String @db.Uuid
+  studentId String @db.Uuid
+  entitlementId String @db.Uuid
+  episodeId String @db.Uuid
+  objectKey String @unique
+  mimeType String @db.VarChar(10)
+  byteSize Int
+  checksum String @db.Char(64)
+  width Int
+  height Int
+  state String @default("PENDING") @db.VarChar(7)
+  cleanupPending Boolean @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  readyAt DateTime? @db.Timestamptz(3)
+  attendance AttendanceRecord @relation(fields: [attendanceId, entitlementId, studentId], references: [id, entitlementId, studentId], onDelete: Restrict, map: "absence_evidence_source")
+  operation AbsenceOperation @relation(fields: [operationId, studentId], references: [operationId, actorId], onDelete: Restrict, map: "absence_evidence_operation_owner")
+  requests AbsenceRequest[]
+  @@unique([id, attendanceId, studentId, episodeId], map: "absence_evidence_identity_key")
+  @@index([attendanceId, entitlementId, studentId])
+  @@index([studentId, createdAt, id])
+  @@map("absence_evidence")
+}
+
+/// One immutable submitted text version; only decision/supersession projection may change.
+model AbsenceRequest {
+  id String @id @db.Uuid
+  operationId String @unique @db.Uuid
+  attendanceId String @db.Uuid
+  studentId String @db.Uuid
+  entitlementId String @db.Uuid
+  episodeId String @db.Uuid
+  version Int
+  explanation String @db.VarChar(500)
+  evidenceId String? @unique @db.Uuid
+  state String @default("PENDING") @db.VarChar(8)
+  supersededAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  attendance AttendanceRecord @relation(fields: [attendanceId, entitlementId, studentId], references: [id, entitlementId, studentId], onDelete: Restrict, map: "absence_request_source")
+  operation AbsenceOperation @relation(fields: [operationId, studentId], references: [operationId, actorId], onDelete: Restrict, map: "absence_request_operation_owner")
+  evidence AbsenceEvidence? @relation(fields: [evidenceId, attendanceId, studentId, episodeId], references: [id, attendanceId, studentId, episodeId], onDelete: Restrict, map: "absence_request_evidence_source")
+  decisions AbsenceDecision[]
+  @@unique([attendanceId, episodeId, version], map: "absence_request_version_key")
+  @@unique([id, attendanceId, studentId, episodeId], map: "absence_request_identity_key")
+  @@index([attendanceId, entitlementId, studentId])
+  @@index([studentId, createdAt, id])
+  @@index([state, createdAt, id])
+  @@map("absence_requests")
+}
+
+/// Immutable Admin outcome for the exact submitted version/episode; note remains private.
+model AbsenceDecision {
+  id String @id @db.Uuid
+  requestId String @unique @db.Uuid
+  attendanceId String @db.Uuid
+  studentId String @db.Uuid
+  episodeId String @db.Uuid
+  operationId String @unique @db.Uuid
+  actorId String @db.Uuid
+  expectedAttendanceVersion Int
+  decision String @db.VarChar(15)
+  reason String @db.VarChar(300)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  request AbsenceRequest @relation(fields: [requestId, attendanceId, studentId, episodeId], references: [id, attendanceId, studentId, episodeId], onDelete: Restrict, map: "absence_decision_request_source")
+  operation AbsenceOperation @relation(fields: [operationId, actorId], references: [operationId, actorId], onDelete: Restrict, map: "absence_decision_operation_actor")
+  credits MedicalCarryCredit[]
+  creditRevisions MedicalCreditRevision[]
+  @@unique([id, attendanceId, studentId, episodeId], map: "absence_decision_identity_key")
+  @@index([requestId, attendanceId, studentId, episodeId], map: "absence_decision_request_idx")
+  @@index([actorId, createdAt])
+  @@map("absence_decisions")
+}
+
+/// One credit per original attendance. Redeemed is terminal; its destination survives source corrections.
+model MedicalCarryCredit {
+  id String @id @db.Uuid
+  attendanceId String @unique @db.Uuid
+  studentId String @db.Uuid
+  entitlementId String @db.Uuid
+  episodeId String @db.Uuid
+  sourceDecisionId String @db.Uuid
+  amount Int @default(1)
+  state String @db.VarChar(9)
+  version Int
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @db.Timestamptz(3)
+  attendance AttendanceRecord @relation(fields: [attendanceId, entitlementId, studentId], references: [id, entitlementId, studentId], onDelete: Restrict, map: "medical_credit_source")
+  decision AbsenceDecision @relation(fields: [sourceDecisionId, attendanceId, studentId, episodeId], references: [id, attendanceId, studentId, episodeId], onDelete: Restrict, map: "medical_credit_decision_source")
+  revisions MedicalCreditRevision[]
+  redemption MedicalCreditRedemption?
+  @@unique([id, attendanceId, studentId, entitlementId], map: "medical_credit_identity_key")
+  @@unique([attendanceId, entitlementId, studentId], map: "medical_credit_attendance_owner_key")
+  @@index([sourceDecisionId, attendanceId, studentId, episodeId], map: "medical_credit_decision_idx")
+  @@index([entitlementId, studentId])
+  @@index([studentId, state])
+  @@map("medical_carry_credits")
+}
+
+/// Immutable earn/void/redeem history; a redeemed original class can never earn another credit.
+model MedicalCreditRevision {
+  id String @id @db.Uuid
+  creditId String @db.Uuid
+  attendanceId String @db.Uuid
+  studentId String @db.Uuid
+  entitlementId String @db.Uuid
+  episodeId String @db.Uuid
+  sourceDecisionId String @db.Uuid
+  version Int
+  action String @db.VarChar(6)
+  operationId String @db.Uuid
+  actorId String @db.Uuid
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  credit MedicalCarryCredit @relation(fields: [creditId, attendanceId, studentId, entitlementId], references: [id, attendanceId, studentId, entitlementId], onDelete: Restrict, map: "medical_revision_credit_source")
+  decision AbsenceDecision @relation(fields: [sourceDecisionId, attendanceId, studentId, episodeId], references: [id, attendanceId, studentId, episodeId], onDelete: Restrict, map: "medical_revision_decision_source")
+  redemptions MedicalCreditRedemption[]
+  @@unique([creditId, version])
+  @@unique([id, creditId, attendanceId, studentId, entitlementId, version, action, operationId, actorId, createdAt, episodeId, sourceDecisionId], map: "medical_revision_redemption_key")
+  @@index([operationId])
+  @@index([attendanceId, studentId])
+  @@index([sourceDecisionId, attendanceId, studentId, episodeId], map: "medical_revision_decision_idx")
+  @@map("medical_credit_revisions")
+}
+
+/// Immutable one-session transfer to a confirmed renewal; no medical note or image is copied.
+model MedicalCreditRedemption {
+  id String @id @db.Uuid
+  creditId String @unique @db.Uuid
+  attendanceId String @unique @db.Uuid
+  studentId String @db.Uuid
+  entitlementId String @db.Uuid
+  enrollmentId String @db.Uuid
+  sourceCycle Int
+  episodeId String @db.Uuid
+  sourceDecisionId String @db.Uuid
+  creditVersion Int
+  revisionId String @unique @db.Uuid
+  action String @default("REDEEM") @db.VarChar(6)
+  activationId String @db.Uuid
+  destinationEntitlementId String @db.Uuid
+  destinationCycle Int
+  operationId String @db.Uuid
+  actorId String @db.Uuid
+  redemptionBatchId String @db.Uuid
+  redeemedAt DateTime @db.Timestamptz(3)
+  credit MedicalCarryCredit @relation(fields: [creditId, attendanceId, studentId, entitlementId], references: [id, attendanceId, studentId, entitlementId], onDelete: Restrict, map: "medical_redemption_credit_source")
+  sourcePackage PackageEntitlement @relation(fields: [entitlementId, enrollmentId, studentId, sourceCycle], references: [id, enrollmentId, userId, cycleNumber], onDelete: Restrict, map: "medical_redemption_package_source")
+  revision MedicalCreditRevision @relation(fields: [revisionId, creditId, attendanceId, studentId, entitlementId, creditVersion, action, operationId, actorId, redeemedAt, episodeId, sourceDecisionId], references: [id, creditId, attendanceId, studentId, entitlementId, version, action, operationId, actorId, createdAt, episodeId, sourceDecisionId], onDelete: Restrict, map: "medical_redemption_revision_source")
+  activation RenewalActivation @relation(fields: [activationId, enrollmentId, studentId, destinationEntitlementId, destinationCycle, operationId, actorId, redemptionBatchId, redeemedAt], references: [id, enrollmentId, userId, successorId, cycleNumber, operationId, actorId, redemptionBatchId, confirmedAt], onDelete: Restrict, map: "medical_redemption_activation_source")
+  @@unique([creditId, attendanceId, studentId, entitlementId], map: "medical_redemption_credit_owner_key")
+  @@index([activationId], map: "medical_redemption_activation_idx")
+  @@index([entitlementId, enrollmentId, studentId, sourceCycle], map: "medical_redemption_package_idx")
+  @@index([studentId, redeemedAt, id], map: "medical_redemption_student_history_idx")
+  @@map("medical_credit_redemptions")
+}
+
+/// Admin-managed dated assessment slot. Applicant snapshots remain tied to their original slot.
+model TrialSlot {
+  id         String @id @db.Uuid
+  startsAt   DateTime @map("starts_at") @db.Timestamptz(3)
+  endsAt     DateTime @map("ends_at") @db.Timestamptz(3)
+  capacity   Int
+  active     Boolean @default(true)
+  version    Int @default(1)
+  createdAt  DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
+  operations TrialSlotOperation[]
+  choices    RegistrationTrialChoice[]
+  @@index([startsAt, id])
+  @@map("trial_slots")
+}
+
+/// Immutable write receipt preventing duplicate and changed-operation retries.
+model TrialSlotOperation {
+  changeSnapshot Json? @map("change_snapshot")
+  changeEmails TrialSlotChangeEmail[]
+  operationId   String @id @map("operation_id") @db.Uuid
+  slotId        String @map("slot_id") @db.Uuid
+  actorId       String @map("actor_id") @db.Uuid
+  payload       Json
+  resultVersion Int @map("result_version")
+  slot          TrialSlot @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  actor         User @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  @@map("trial_slot_operations")
+}
+
+/// Applicant's immutable selected-time snapshot, committed with the registration submission.
+model RegistrationTrialChoice {
+  automaticallyScheduled Boolean @default(false) @map("automatically_scheduled")
+  applicationId  String @id @map("application_id") @db.Uuid
+  slotId         String @map("slot_id") @db.Uuid
+  selectedVersion Int @map("selected_version")
+  selectedStart  DateTime @map("selected_start") @db.Timestamptz(3)
+  selectedEnd    DateTime @map("selected_end") @db.Timestamptz(3)
+  selectedAt     DateTime @default(dbgenerated("clock_timestamp()")) @map("selected_at") @db.Timestamptz(3)
+  application    RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  slot           TrialSlot @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  @@index([slotId])
+  @@map("registration_trial_choices")
+}
+
+/// Durable submission receipt delivery; accessible only through scoped SQL functions.
+model RegistrationSubmissionEmail {
+  messageSnapshot Json? @map("message_snapshot")
+  applicationId String @id @db.Uuid
+  state String @default("PENDING")
+  lease String? @db.Uuid
+  leaseUntil DateTime? @map("lease_until") @db.Timestamptz
+  attempts Int @default(0)
+  providerId String? @map("provider_id")
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz
+  application RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  @@map("registration_submission_emails")
+}
+
+/// Immutable old/new schedule notification with a leased, retryable delivery outcome.
+model TrialSlotChangeEmail {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  operationId String @db.Uuid
+  applicationId String @db.Uuid
+  recipient String
+  applicant String
+  oldStart DateTime @map("old_start") @db.Timestamptz(3)
+  oldEnd DateTime @map("old_end") @db.Timestamptz(3)
+  newStart DateTime @map("new_start") @db.Timestamptz(3)
+  newEnd DateTime @map("new_end") @db.Timestamptz(3)
+  confirmed Boolean
+  state String @default("PENDING")
+  lease String? @db.Uuid
+  leaseUntil DateTime? @map("lease_until") @db.Timestamptz
+  attempts Int @default(0)
+  providerId String? @map("provider_id")
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz
+  operation TrialSlotOperation @relation(fields: [operationId], references: [operationId], onDelete: Restrict)
+  application RegistrationApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  @@unique([operationId,applicationId])
+  @@index([state,operationId], map: "trial_slot_change_emails_pending")
+  @@map("trial_slot_change_emails")
+}
