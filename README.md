@@ -5,11 +5,6 @@ application, public website, Administration Dashboard, and shared backend API.
 The system supports registration, free-trial assessment, enrollment, manual QR Ph
 payment review, training progression, scheduling, attendance and notifications.
 
-This repository is a sanitized source snapshot with its own Git history. Private
-environment files, uploaded records, internal tooling databases, original repository
-history, screenshots, design mockups and internal coursework documents are excluded.
-Independent service configuration is required to run the applications.
-
 ## Technology stack
 
 | Area | Technology |
